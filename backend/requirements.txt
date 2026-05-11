@@ -1,0 +1,31 @@
+# --index https://pypi.tuna.tsinghua.edu.cn/simple
+# 1. 核心Web框架与服务器
+fastapi>=0.115.0
+uvicorn[standard]>=0.30.0
+pydantic>=2.9.0
+pydantic-settings>=2.4.0
+
+# 2. 数据库与ORM
+SQLAlchemy>=2.0.35
+alembic>=1.14.0
+greenlet>=3.1.0
+
+# 3. 鉴权与安全
+PyJWT>=2.9.0
+bcrypt>=4.2.0
+
+# 4. 图像处理与矩阵运算
+numpy>=1.26.4
+opencv-python>=4.10.0
+albumentations==2.0.8
+
+# 5. 异步
+aiofiles>=24.1.0
+python-multipart>=0.0.12
+
+# 6. 视觉
+ultralytics>=8.3.0
+sahi>=0.11.18
+hface-hub
+
+#pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu121
