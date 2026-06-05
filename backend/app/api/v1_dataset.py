@@ -172,7 +172,7 @@ async def save_annotations(
             action="submit_annotation",
             previous_status=old_status,
             new_status=ImageStatus.PENDING_AUDIT,
-            remarks=f"业务员提交了 {len(payload.polygons)} 个缺陷掩码"
+            remarks=f"业务员提交了 {len(payload.polygons)} 个缺陷标注"
         )
         db.add(audit_log)
         db.commit()

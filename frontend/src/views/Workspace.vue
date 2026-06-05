@@ -1,28 +1,11 @@
 <template>
-  <div class="page-wrapper">
-    <!-- 顶部导航栏 -->
-    <div class="navbar">
-      <div class="navbar-brand">
-        <span class="brand-dot"></span>
-        <span class="brand-name">Industrial Vision OS</span>
-        <span class="brand-tag">OPERATOR</span>
-      </div>
-      <div class="navbar-user">
-        <el-tag size="small" class="role-badge">{{ roleLabel }}</el-tag>
-        <span class="username">{{ currentUsername }}</span>
-        <el-button text size="small" class="logout-btn" id="btn-logout" @click="handleLogout">
-          <el-icon><SwitchButton /></el-icon> 退出
-        </el-button>
-      </div>
-    </div>
-
-    <!-- 主工作区 -->
-    <el-container class="workspace-layout">
-
-      <!-- 侧边栏：4分区资产管理 -->
-      <el-aside width="320px" class="sidebar">
-        <div class="sidebar-header">
-          <div class="sidebar-title">产线数据流转中心</div>
+  <AppShell page-title="标注工作台" :hide-nav="true" sidebar-width="320px">
+    <template #sidebar>
+      <div class="workspace-sidepanel">
+        <div class="workspace-sidepanel-head">
+          <div class="sidepanel-kicker">Annotation workspace</div>
+          <h3>标注工作台</h3>
+          <p>左侧统一管理待标注、待审核、驳回与训练资产。</p>
           <el-button type="primary" class="upload-btn" size="small" @click="triggerUpload">
             + 注入新 CT 资产
           </el-button>
@@ -30,7 +13,6 @@
         </div>
 
         <div class="asset-list" v-loading="isLoadingList">
-          <!-- 分区1：待标注 -->
           <div class="asset-section">
             <div class="section-header pending" @click="toggleSection('pending')">
               <span>
@@ -56,7 +38,6 @@
             </div>
           </div>
 
-          <!-- 分区2：待审核 -->
           <div class="asset-section">
             <div class="section-header auditing" @click="toggleSection('auditing')">
               <span>
@@ -82,7 +63,6 @@
             </div>
           </div>
 
-          <!-- 分区3：被驳回 -->
           <div class="asset-section">
             <div class="section-header rejected" @click="toggleSection('rejected')">
               <span>
@@ -108,7 +88,6 @@
             </div>
           </div>
 
-          <!-- 分区4：训练就绪 -->
           <div class="asset-section">
             <div class="section-header ready" @click="toggleSection('ready')">
               <span>
@@ -134,7 +113,6 @@
             </div>
           </div>
 
-          <!-- 分区5：良品 -->
           <div class="asset-section" v-if="goodList.length > 0">
             <div class="section-header good" @click="toggleSection('good')">
               <span>
@@ -159,16 +137,39 @@
             </div>
           </div>
         </div>
-      </el-aside>
+      </div>
+    </template>
 
-      <!-- 主内容区 -->
+    <div class="workspace-page">
+      <div class="workspace-overview">
+        <div class="overview-card primary">
+          <span class="overview-label">待处理</span>
+          <strong>{{ pendingList.length }}</strong>
+          <small>待标注 / AI预标注 / 需人工</small>
+        </div>
+        <div class="overview-card warning">
+          <span class="overview-label">待审核</span>
+          <strong>{{ auditingList.length }}</strong>
+          <small>提交后等待质检审计</small>
+        </div>
+        <div class="overview-card danger">
+          <span class="overview-label">已驳回</span>
+          <strong>{{ rejectedList.length }}</strong>
+          <small>需要重新修订标注</small>
+        </div>
+        <div class="overview-card success">
+          <span class="overview-label">训练资产</span>
+          <strong>{{ readyList.length }}</strong>
+          <small>已封存高质量样本</small>
+        </div>
+      </div>
+
       <el-main class="main-canvas">
         <div v-if="!currentImage" class="empty-state">
           <el-empty description="请从左侧选择一张工业 CT 图像" />
         </div>
 
         <template v-else>
-          <!-- 驳回意见横幅（仅 rejected 状态显示） -->
           <div v-if="currentImage.status === 'rejected' && rejectionInfo" class="rejection-banner">
             <div class="rejection-header">
               <el-icon><Warning /></el-icon>
@@ -178,13 +179,11 @@
             <div class="rejection-reason">{{ rejectionInfo.reason }}</div>
           </div>
 
-          <!-- 训练就绪提示横幅 -->
           <div v-if="currentImage.status === 'training_ready'" class="locked-banner">
             <el-icon><Lock /></el-icon>
             <span>此资产已通过质检并封存，标注数据已锁定，不可修改</span>
           </div>
 
-          <!-- 待审核提示横幅 -->
           <div v-if="currentImage.status === 'pending_audit'" class="pending-banner">
             <el-icon><Clock /></el-icon>
             <span>此资产已提交标注，正在等待质检审核，期间标注不可修改</span>
@@ -198,8 +197,8 @@
           />
         </template>
       </el-main>
-    </el-container>
-  </div>
+    </div>
+  </AppShell>
 </template>
 
 <script setup>
@@ -208,6 +207,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getImageList, uploadImage, getRejectionReason } from '../api/dataset.js'
 import AnnotationCanvas from '../components/AnnotationCanvas.vue'
+import AppShell from '../components/AppShell.vue'
 
 const router      = useRouter()
 const fileInput   = ref(null)
@@ -327,77 +327,84 @@ onMounted(() => fetchList())
 </script>
 
 <style scoped>
-/* ── 整体框架 ── */
-.page-wrapper {
+.workspace-page {
   display: flex;
   flex-direction: column;
-  height: 100vh;
-  background-color: #0f1623;
+  gap: 16px;
+  height: calc(100vh - 138px);
+  min-height: 0;
 }
 
-/* ── 导航栏 ── */
-.navbar {
+.workspace-overview {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.overview-card {
+  padding: 16px 18px;
+  border-radius: var(--app-radius-md);
+  background: var(--app-panel-surface);
+  border: 1px solid var(--app-border);
+  box-shadow: var(--app-shadow-sm);
+}
+
+.overview-card strong {
+  display: block;
+  margin-top: 10px;
+  font-size: 28px;
+  color: var(--app-text);
+}
+
+.overview-card small,
+.overview-label {
+  color: var(--app-text-soft);
+}
+
+.overview-label {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.overview-card.primary { background: linear-gradient(135deg, color-mix(in srgb, var(--app-primary-soft) 88%, transparent), var(--app-panel-surface)); }
+.overview-card.warning { background: linear-gradient(135deg, color-mix(in srgb, var(--app-warning-soft) 88%, transparent), var(--app-panel-surface)); }
+.overview-card.danger { background: linear-gradient(135deg, color-mix(in srgb, var(--app-danger-soft) 88%, transparent), var(--app-panel-surface)); }
+.overview-card.success { background: linear-gradient(135deg, color-mix(in srgb, var(--app-success-soft) 88%, transparent), var(--app-panel-surface)); }
+
+.workspace-sidepanel {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 20px;
-  height: 52px;
-  flex-shrink: 0;
-  background-color: #152030;
-  border-bottom: 1px solid rgba(0, 160, 200, 0.2);
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
 }
 
-.navbar-brand   { display: flex; align-items: center; gap: 10px; }
-.brand-dot      {
-  width: 8px; height: 8px; border-radius: 50%;
-  background: #00c8ff; box-shadow: 0 0 8px rgba(0,200,255,.8);
-  animation: breathe 2s ease-in-out infinite;
-}
-@keyframes breathe { 0%,100% { opacity:1; } 50% { opacity:.4; } }
-.brand-name     { font-size: 14px; font-weight: 600; color: #d0e8f8; letter-spacing: 1px; }
-.brand-tag      {
-  font-size: 10px; font-weight: 700; color: rgba(0,200,255,.6);
-  letter-spacing: 2px; border: 1px solid rgba(0,200,255,.2);
-  padding: 1px 6px; border-radius: 3px;
-}
-.navbar-user    { display: flex; align-items: center; gap: 12px; }
-.username       { font-size: 13px; color: #7ea8c0; }
-.role-badge     {
-  background-color: rgba(0,100,180,.2) !important;
-  border-color: rgba(0,150,220,.3) !important;
-  color: #60b0dc !important;
-}
-.logout-btn     { color: #5a8099 !important; font-size: 13px; transition: color .2s; }
-.logout-btn:hover { color: #ff7070 !important; }
-
-/* ── 主布局 ── */
-.workspace-layout {
-  flex: 1; overflow: hidden; background-color: #16212e;
+.workspace-sidepanel-head {
+  padding: 10px 10px 16px;
 }
 
-/* ── 侧边栏 ── */
-.sidebar {
-  background-color: #1c2b3a;
-  border-right: 1px solid #2e4055;
-  display: flex; flex-direction: column; overflow: hidden;
+.sidepanel-kicker {
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--app-text-faint);
 }
 
-.sidebar-header {
-  padding: 14px 16px 12px;
-  border-bottom: 1px solid #2e4055;
-  flex-shrink: 0;
+.workspace-sidepanel-head h3 {
+  margin: 6px 0 8px;
+  font-size: 24px;
+  color: var(--app-text);
 }
 
-.sidebar-title {
-  font-size: 13px; font-weight: 600;
-  color: #90b8d0; margin-bottom: 10px; letter-spacing: .5px;
+.workspace-sidepanel-head p {
+  margin: 0 0 14px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--app-text-soft);
 }
-
-.upload-btn { width: 100%; }
 
 /* ── 资产列表滚动区 ── */
 .asset-list {
-  flex: 1; overflow-y: auto; padding: 8px 10px 16px;
+  flex: 1; overflow-y: auto; padding: 12px 10px 18px;
 }
 
 .asset-list::-webkit-scrollbar { width: 4px; }
@@ -433,80 +440,93 @@ onMounted(() => fetchList())
 
 /* ── 资产卡片 ── */
 .asset-card {
-  background-color: #233040;
-  border: 1px solid transparent;
-  border-radius: 6px; padding: 10px 12px;
-  margin-bottom: 6px; cursor: pointer;
+  background: var(--app-surface);
+  border: 1px solid var(--app-border);
+  border-radius: 14px; padding: 12px 14px;
+  margin-bottom: 8px; cursor: pointer;
   transition: all .18s;
+  box-shadow: var(--app-shadow-sm);
 }
 
-.asset-card:hover { border-color: rgba(0,160,220,.4); background-color: #2a3a4e; }
-.asset-card.active { border-color: #0090d0; background-color: rgba(0,140,200,.12); }
+.asset-card:hover { border-color: color-mix(in srgb, var(--app-primary) 45%, transparent); background-color: var(--app-surface-strong); }
+.asset-card.active { border-color: var(--app-primary); background-color: color-mix(in srgb, var(--app-primary-soft) 92%, transparent); }
 
 /* 只读分区的卡片不显示 hover 效果（但仍可点击查看） */
-.readonly-card:hover { border-color: rgba(220,160,30,.3); }
-.readonly-card.active { border-color: #d08a20; background-color: rgba(200,130,20,.1); }
+.readonly-card:hover { border-color: color-mix(in srgb, var(--app-warning) 40%, transparent); }
+.readonly-card.active { border-color: color-mix(in srgb, var(--app-warning) 85%, #0000); background-color: color-mix(in srgb, var(--app-warning-soft) 92%, transparent); }
 
-.rejected-card:hover  { border-color: rgba(200,60,60,.35); }
-.rejected-card.active { border-color: #c04040; background-color: rgba(190,50,50,.1); }
+.rejected-card:hover  { border-color: color-mix(in srgb, var(--app-danger) 42%, transparent); }
+.rejected-card.active { border-color: color-mix(in srgb, var(--app-danger) 85%, #0000); background-color: color-mix(in srgb, var(--app-danger-soft) 90%, transparent); }
 
 .locked-card { opacity: .8; }
-.locked-card:hover { border-color: rgba(60,180,100,.35); }
-.locked-card.active { border-color: #40a060; background-color: rgba(50,160,90,.1); }
+.locked-card:hover { border-color: color-mix(in srgb, var(--app-success) 42%, transparent); }
+.locked-card.active { border-color: color-mix(in srgb, var(--app-success) 85%, #0000); background-color: color-mix(in srgb, var(--app-success-soft) 90%, transparent); }
 
 .card-main {
   display: flex; align-items: center;
   justify-content: space-between; margin-bottom: 4px;
 }
 
-.card-batch { font-size: 13px; font-weight: 600; color: #c0daf0; }
-.card-sub   { font-size: 11px; color: #5a7a90; }
+.card-batch { font-size: 13px; font-weight: 600; color: var(--app-text); }
+.card-sub   { font-size: 11px; color: var(--app-text-soft); }
 
 /* ── 主内容区 ── */
 .main-canvas {
-  padding: 16px 20px; background-color: #0f1623;
+  flex: 1;
+  min-height: 0;
+  padding: 16px 20px;
+  background-color: var(--app-canvas-surface);
   display: flex; flex-direction: column; overflow: hidden; gap: 12px;
+  border: 1px solid var(--app-border);
+  border-radius: var(--app-radius-lg);
+  box-shadow: var(--app-shadow-sm);
 }
 
 .empty-state {
   height: 100%; display: flex; align-items: center; justify-content: center;
+  background: color-mix(in srgb, var(--app-surface) 78%, transparent);
+  border: 1px solid var(--app-border);
+  border-radius: var(--app-radius-lg);
 }
 
 /* ── 横幅 ── */
 .rejection-banner {
   border-radius: 8px;
   padding: 12px 16px;
-  background: rgba(200, 50, 50, 0.1);
-  border: 1px solid rgba(200, 50, 50, 0.3);
+  background: var(--app-danger-soft);
+  border: 1px solid color-mix(in srgb, var(--app-danger) 24%, transparent);
   flex-shrink: 0;
+  box-shadow: var(--app-shadow-sm);
 }
 
 .rejection-header {
   display: flex; align-items: center; gap: 8px;
-  font-size: 13px; font-weight: 600; color: #e06060; margin-bottom: 6px;
+  font-size: 13px; font-weight: 600; color: var(--app-danger); margin-bottom: 6px;
 }
 
 .rejection-meta {
-  font-size: 11px; font-weight: 400; color: #a05050; margin-left: auto;
+  font-size: 11px; font-weight: 400; color: var(--app-text-soft); margin-left: auto;
 }
 
 .rejection-reason {
-  font-size: 13px; color: #d0a0a0; line-height: 1.6; padding-left: 22px;
+  font-size: 13px; color: var(--app-text); line-height: 1.6; padding-left: 22px;
 }
 
 .locked-banner {
   display: flex; align-items: center; gap: 8px;
   padding: 10px 16px; border-radius: 6px;
-  background: rgba(50, 180, 100, 0.08);
-  border: 1px solid rgba(50, 180, 100, 0.25);
-  color: #50c070; font-size: 13px; flex-shrink: 0;
+  background: var(--app-success-soft);
+  border: 1px solid color-mix(in srgb, var(--app-success) 24%, transparent);
+  color: var(--app-success); font-size: 13px; flex-shrink: 0;
+  box-shadow: var(--app-shadow-sm);
 }
 
 .pending-banner {
   display: flex; align-items: center; gap: 8px;
   padding: 10px 16px; border-radius: 6px;
-  background: rgba(220, 160, 30, 0.08);
-  border: 1px solid rgba(220, 160, 30, 0.25);
-  color: #c09020; font-size: 13px; flex-shrink: 0;
+  background: var(--app-warning-soft);
+  border: 1px solid color-mix(in srgb, var(--app-warning) 26%, transparent);
+  color: var(--app-warning); font-size: 13px; flex-shrink: 0;
+  box-shadow: var(--app-shadow-sm);
 }
 </style>

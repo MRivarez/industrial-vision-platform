@@ -10,7 +10,7 @@ export default defineConfig({
     proxy: {
       // 所有/api请求由Vite服务端转发给FastAPI，客户端无需直连后端
       '/api': {
-        target: 'http://127.0.0.1:8000',
+        target: 'http://127.0.0.1:9001',
         changeOrigin: true,
         secure: false,
       }

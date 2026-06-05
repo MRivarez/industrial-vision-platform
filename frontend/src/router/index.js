@@ -39,28 +39,28 @@ function getDefaultPath(role) {
 }
 
 // 路由拦截器：没有 Token 踢回登录页，角色不符禁止跨界
-router.beforeEach((to, from, next) => {
+router.beforeEach((to) => {
   const token = localStorage.getItem('token')
   const role = localStorage.getItem('role')
   const defaultPath = getDefaultPath(role)
 
   // 1. 未登录，访问受保护页面 → 强制登录
   if (to.meta.requiresAuth && !token) {
-    return next('/login')
+    return '/login'
   }
 
   // 2. 已登录，再访问登录页 → 重定向到角色首页
   if (to.path === '/login' && token) {
-    return next(defaultPath)
+    return defaultPath
   }
 
   // 3. 已登录，但角色无权访问目标路由 → 重定向到角色首页（避免循环）
   if (to.meta.roles && !to.meta.roles.includes(role) && to.path !== defaultPath) {
-    return next(defaultPath)
+    return defaultPath
   }
 
   // 一切合法，顺利通行
-  next()
+  return true
 })
 
 export default router

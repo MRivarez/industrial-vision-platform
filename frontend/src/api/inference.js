@@ -14,6 +14,10 @@ export function triggerYoloSahi(imageId) {
   return request({ url: `/inference/yolo/${imageId}`, method: 'post' })
 }
 
+export function triggerUnet(imageId) {
+  return request({ url: `/inference/unet/${imageId}`, method: 'post' })
+}
+
 /**
  * （预留）触发SAM 2交互式点选分割
  */

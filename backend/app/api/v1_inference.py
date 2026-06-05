@@ -13,6 +13,8 @@ from app.api.v1_auth import get_current_user
 from app.api.schemas import PointPrompt, SubspaceADRequest
 from app.engine.subspace_ad import SubspaceADEngine
 
+from app.engine.unet_inference import UNetInferenceEngine
+
 # 延迟导入，防止在路由加载时立刻占用显存
 from app.engine.yolo_sahi import YoloSahiEngine
 from app.engine.sam_interactive import SamInteractiveEngine
@@ -214,6 +216,27 @@ async def get_persisted_heatmap(
         raise HTTPException(status_code=404, detail="热力图不存在")
     from fastapi.responses import FileResponse
     return FileResponse(image.heatmap_path, media_type="image/png")
+
+@router.post("/unet/{image_id}")
+async def trigger_unet_detection(
+    image_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """使用已训练 U-Net 对单张图像生成语义分割预标注。"""
+    image = db.execute(select(ImageRecord).where(ImageRecord.id == image_id)).scalar_one_or_none()
+    if not image or not os.path.exists(image.file_path):
+        raise HTTPException(status_code=404, detail="图像资产丢失")
+
+    engine = UNetInferenceEngine()
+    try:
+        detections = await run_in_threadpool(engine.predict, image.file_path)
+        return {"msg": "U-Net 预标注完成", "data": detections}
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"U-Net 推理引擎崩溃: {str(e)}")
+
 
 @router.post("/yolo/{image_id}")
 async def trigger_yolo_detection(

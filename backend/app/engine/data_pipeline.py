@@ -9,6 +9,7 @@ from sqlalchemy import select
 from app.db.database import SessionLocal, DATA_DIR
 from app.db.models import ImageRecord, ImageStatus, AuditLog
 from app.core.config import settings
+from app.engine.mask_utils import annotation_to_yolo_polygons
 
 def safe_rmtree(path, retries=3, delay=0.5):
     """安全删除目录，处理 Windows 下的文件锁定和只读属性"""
@@ -40,6 +41,10 @@ TRAIN_IMAGES_DIR = os.path.join(EXPORT_DIR, "images", "train")
 TRAIN_LABELS_DIR = os.path.join(EXPORT_DIR, "labels", "train")
 VAL_IMAGES_DIR = os.path.join(EXPORT_DIR, "images", "val")
 VAL_LABELS_DIR = os.path.join(EXPORT_DIR, "labels", "val")
+TEST_IMAGES_DIR = os.path.join(EXPORT_DIR, "images", "test")
+TEST_LABELS_DIR = os.path.join(EXPORT_DIR, "labels", "test")
+SPLIT_MANIFEST_PATH = os.path.join(EXPORT_DIR, "split_manifest.json")
+UNET_EXPORT_DIR = os.path.join(DATA_DIR, "unet_dataset")
 
 # 向后兼容：增强管线写入 train 目录
 IMAGES_DIR = TRAIN_IMAGES_DIR
@@ -150,8 +155,9 @@ def export_base_dataset(selected_ids=None):
         with open(txt_path, 'w', encoding='utf-8') as f_txt:
             for poly in mask_data:
                 class_id = CLASS_MAPPING.get(poly.get('label', 'pore'), 0)
-                norm_str = normalize_polygon(poly['points'], width, height)
-                f_txt.write(f"{class_id} {norm_str}\n")
+                for polygon_points in annotation_to_yolo_polygons(poly, width, height):
+                    norm_str = normalize_polygon(polygon_points, width, height)
+                    f_txt.write(f"{class_id} {norm_str}\n")
 
         if record.id in val_set:
             val_count_actual += 1
@@ -406,7 +412,7 @@ def yolo_txt_to_json_mask(txt_path, img_w, img_h):
                 x = round(float(parts[i]) * img_w)
                 y = round(float(parts[i + 1]) * img_h)
                 points.append([x, y])
-            polygons.append({"label": label, "points": points})
+            polygons.append({"label": label, "points": points, "geometry": "polygon", "source": "augmentation"})
     return polygons
 
 

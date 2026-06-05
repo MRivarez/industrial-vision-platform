@@ -22,6 +22,9 @@ from app.api.v1_auth import get_current_user
 from app.db.models import User, ImageRecord, AuditLog, ImageStatus, UserRole
 from app.db.database import DATA_DIR, get_db, SessionLocal
 from app.engine.data_pipeline import run_augmentation_pipeline, register_augmented_assets, sync_augmented_assets, AUGMENT_STATE
+from app.engine.unet_dataset import export_unet_training_dataset
+from app.engine.unet_inference import UNetInferenceEngine
+from app.engine.unet_train import UNET_DEPLOYED_WEIGHT, UNET_STATUS, train_unet
 from app.engine.yolo_sahi import YoloSahiEngine
 from app.core.config import settings
 
@@ -57,6 +60,17 @@ class TeeStream:
 
 class AugmentRequest(BaseModel):
     selected_ids: List[int] = [] # 允许前端传一个ID列表
+
+
+class UNetTrainRequest(BaseModel):
+    selected_ids: List[int] = []
+
+
+def _require_auditor(current_user: User = Depends(get_current_user)) -> User:
+    if current_user.role not in (UserRole.AUDITOR, UserRole.ADMIN):
+        raise HTTPException(status_code=403, detail="权限不足：仅限审计员或管理员")
+    return current_user
+
 
 def _run_augment_task(selected_ids, auditor_id):
     """在后台线程中执行增强任务"""
@@ -268,6 +282,77 @@ async def stop_training(current_user: User = Depends(get_current_user)):
     return {"msg": "终止指令已发送，训练将在当前 epoch 结束后安全停止"}
 
 
+@router.post("/unet/export")
+async def export_unet_dataset_api(req: UNetTrainRequest, current_user: User = Depends(get_current_user)):
+    """导出 U-Net 语义分割数据集。"""
+    try:
+        summary = export_unet_training_dataset(selected_ids=req.selected_ids or None)
+        return {"msg": "U-Net 数据集导出完成", **summary}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.post("/unet/start")
+async def start_unet_training(req: UNetTrainRequest, background_tasks: BackgroundTasks, current_user: User = Depends(_require_auditor)):
+    """异步触发 U-Net 语义分割训练。"""
+    if TRAINING_STATUS["is_training"] or UNET_STATUS["is_training"]:
+        raise HTTPException(status_code=400, detail="已有训练任务正在运行，请等待完成")
+    if AUGMENT_STATE["is_running"]:
+        raise HTTPException(status_code=400, detail="数据增强任务正在运行，请等待增强完成后再训练")
+    background_tasks.add_task(train_unet, selected_ids=req.selected_ids or None)
+    return {"msg": "U-Net 训练任务已启动"}
+
+
+@router.post("/unet/stop")
+async def stop_unet_training(current_user: User = Depends(_require_auditor)):
+    """安全终止 U-Net 训练。"""
+    if not UNET_STATUS["is_training"]:
+        return {"msg": "当前没有正在运行的 U-Net 训练任务"}
+    UNET_STATUS["cancel"] = True
+    return {"msg": "U-Net 终止指令已发送"}
+
+
+@router.get("/unet/status")
+async def get_unet_training_status(current_user: User = Depends(get_current_user)):
+    candidate_path = UNET_STATUS.get("candidate_path", "")
+    return {
+        "status": UNET_STATUS["is_training"],
+        "progress": UNET_STATUS["progress"],
+        "current_epoch": UNET_STATUS["current_epoch"],
+        "total_epochs": UNET_STATUS["total_epochs"],
+        "metrics": UNET_STATUS.get("metrics"),
+        "has_candidate": bool(candidate_path and os.path.exists(candidate_path)),
+        "run_dir": UNET_STATUS.get("run_dir", ""),
+    }
+
+
+@router.get("/unet/logs")
+async def get_unet_training_logs(current_user: User = Depends(get_current_user)):
+    return {"logs": UNET_STATUS.get("log", [])}
+
+
+@router.post("/unet/deploy")
+async def deploy_unet_candidate(db: Session = Depends(get_db), current_user: User = Depends(_require_auditor)):
+    candidate_path = UNET_STATUS.get("candidate_path", "")
+    if not candidate_path or not os.path.exists(candidate_path):
+        raise HTTPException(status_code=400, detail="没有可用的 U-Net 候选模型")
+    try:
+        shutil.copy(candidate_path, UNET_DEPLOYED_WEIGHT)
+        UNetInferenceEngine().reload_model()
+        log = AuditLog(
+            operator_id=current_user.id,
+            action="unet_model_deploy",
+            remarks=f"U-Net 模型已部署上线 (来源: {os.path.basename(candidate_path)})"
+        )
+        db.add(log)
+        db.commit()
+        UNET_STATUS["candidate_path"] = ""
+        return {"msg": "U-Net 模型已部署上线"}
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"U-Net 部署失败: {str(e)}")
+
+
 @router.get("/status")
 async def get_training_status():
     # 去目录里找，看有没有生成过结果图
@@ -442,12 +527,6 @@ async def rollback_model(current_user: User = Depends(get_current_user)):
         return {"msg": "权重已移除，L2 引擎已回退至基础模型状态"}
     else:
         return {"msg": "当前已是基础模型，无需回退"}
-
-
-def _require_auditor(current_user: User = Depends(get_current_user)) -> User:
-    if current_user.role not in (UserRole.AUDITOR, UserRole.ADMIN):
-        raise HTTPException(status_code=403, detail="权限不足：仅限审计员或管理员")
-    return current_user
 
 
 @router.get("/test-infer/{image_id}")

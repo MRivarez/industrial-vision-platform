@@ -86,6 +86,8 @@ def create_initial_admin(
     若数据库中已存在任意用户，则拒绝创建（防止越权）。
     """
     # 1. 校验保护密钥
+    if not settings.INIT_KEY:
+        raise HTTPException(status_code=503, detail="系统未配置初始化密钥，拒绝初始化")
     if x_init_key != settings.INIT_KEY:
         raise HTTPException(status_code=403, detail="初始化密钥错误，拒绝访问")
 

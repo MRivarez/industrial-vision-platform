@@ -53,3 +53,9 @@ app.include_router(admin_router, prefix="/api/v1/admin", tags=["System Admin"])
 @app.get("/")
 def root():
     return {"status": "Engine Standing By", "message": "系统底层已就绪，等待视觉模型挂载。"}
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run(app, host="127.0.0.1", port=9000)

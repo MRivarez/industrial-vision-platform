@@ -1,5 +1,5 @@
-from pydantic import BaseModel, Field
-from typing import List
+from pydantic import BaseModel, Field, model_validator
+from typing import List, Literal, Optional
 from app.db.models import UserRole
 from app.core.config import settings
 
@@ -29,6 +29,22 @@ class PointPrompt(BaseModel):
 class PolygonData(BaseModel):
     label: str = Field(..., description="缺陷类别，如 'pore'(气孔) 或 'crack'(裂缝)")
     points: List[List[float]]  # 嵌套坐标数组 [[x, y], [x, y], ...]
+    geometry: Literal["polygon", "polyline"] = Field("polygon", description="标注几何类型：polygon=闭合区域，polyline=裂纹中心线")
+    width_px: Optional[float] = Field(None, ge=1, le=200, description="裂纹中心线膨胀为dense mask时使用的真实图像像素宽度")
+    source: Optional[str] = Field(None, description="标注来源，如 manual/sam/unet/yolo")
+
+    @model_validator(mode="after")
+    def validate_geometry(self):
+        if self.geometry == "polyline":
+            if self.label != "crack":
+                raise ValueError("polyline geometry is only supported for crack annotations")
+            if len(self.points) < 2:
+                raise ValueError("crack centerline requires at least 2 points")
+            if self.width_px is None:
+                self.width_px = 5.0
+        elif len(self.points) < 3:
+            raise ValueError("polygon annotation requires at least 3 points")
+        return self
 
 class AnnotationSubmit(BaseModel):
     polygons: List[PolygonData]
