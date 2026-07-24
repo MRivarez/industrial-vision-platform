@@ -11,7 +11,8 @@ from sqlalchemy.sql import select
 from app.db.database import get_db, DATA_DIR
 from app.db.models import User, ImageRecord, ImageStatus, AuditLog
 from app.api.v1_auth import get_current_user
-from app.api.schemas import AnnotationSubmit
+from app.api.schemas import AnnotationSubmit, ImageRenameRequest
+from app.engine.image_io import ImageFileError, validate_image_file
 
 router = APIRouter()
 
@@ -29,6 +30,7 @@ async def upload_image(
         # 强制要求业务员在上传时附带产线批次号和工件型号
         batch_number: str = Form(..., description="产线批次号 (如: Batch-202605)"),
         part_model: str = Form(..., description="工件型号 (如: Gear-V2)"),
+        display_name: str = Form(..., description="面向用户展示的样本名称"),
         file: UploadFile = File(...),
         db: Session = Depends(get_db),
         # 没有有效Token绝对不准上传
@@ -49,14 +51,28 @@ async def upload_image(
             while content := await file.read(1024 * 1024):  # 每次只读写 1MB 的 Chunk
                 await out_file.write(content)
     except Exception as e:
+        if os.path.exists(file_path):
+            os.remove(file_path)
         raise HTTPException(status_code=500, detail=f"文件物理落盘失败: {str(e)}")
+
+    try:
+        validate_image_file(file_path)
+    except ImageFileError as e:
+        if os.path.exists(file_path):
+            os.remove(file_path)
+        raise HTTPException(status_code=400, detail=str(e))
 
     # 4. 数据库事务：原子性写入资产与审计日志
     try:
         # 创建底层资产记录
+        normalized_display_name = display_name.strip()
+        if not normalized_display_name:
+            raise HTTPException(status_code=422, detail="样本名称不能为空")
+
         new_image = ImageRecord(
             batch_number=batch_number,
             part_model=part_model,
+            display_name=normalized_display_name,
             file_path=file_path,
             status=ImageStatus.UPLOADED,
             uploader_id=current_user.id
@@ -110,12 +126,53 @@ async def get_image_list(
             {
                 "id": r.id,
                 "batch_number": r.batch_number,
+                "display_name": r.display_name or r.batch_number,
                 "part_model": r.part_model,
                 "status": r.status.value,
                 "created_at": r.created_at.strftime("%Y-%m-%d %H:%M")
             } for r in records
         ]
     }
+
+
+@router.patch("/rename/{image_id}")
+async def rename_image(
+        image_id: int,
+        payload: ImageRenameRequest,
+        db: Session = Depends(get_db),
+        current_user: User = Depends(get_current_user)
+):
+    """更新展示名称；保留内部批次号、文件路径和历史标注不变。"""
+    from app.db.models import UserRole
+
+    image = db.execute(select(ImageRecord).where(ImageRecord.id == image_id)).scalar_one_or_none()
+    if not image:
+        raise HTTPException(status_code=404, detail="图像资产不存在")
+    if current_user.role != UserRole.ADMIN and image.uploader_id != current_user.id:
+        raise HTTPException(status_code=403, detail="无权修改该样本名称")
+
+    display_name = payload.display_name.strip()
+    if not display_name:
+        raise HTTPException(status_code=422, detail="样本名称不能为空")
+    previous_name = image.display_name or image.batch_number
+    if display_name == previous_name:
+        return {"msg": "样本名称未变更", "display_name": display_name}
+
+    try:
+        image.display_name = display_name
+        db.add(AuditLog(
+            image_id=image.id,
+            operator_id=current_user.id,
+            action="rename_image",
+            previous_status=image.status,
+            new_status=image.status,
+            remarks=f"display_name: {previous_name} -> {display_name}",
+        ))
+        db.commit()
+        return {"msg": "样本名称已更新", "display_name": display_name}
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"更新样本名称失败: {str(exc)}")
 
 
 @router.get("/view/{image_id}")

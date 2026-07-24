@@ -10,9 +10,10 @@ from app.db.database import get_db, DATA_DIR
 from app.db.models import User, ImageRecord, ImageStatus, AuditLog
 from datetime import datetime
 from app.api.v1_auth import get_current_user
-from app.api.schemas import PointPrompt, SubspaceADRequest
+from app.api.schemas import PointPrompt, SubspaceADRequest, SubspaceADSaveRequest
 from app.engine.subspace_ad import SubspaceADEngine
-
+from app.engine.subspace_result_io import save_subspace_result_images
+from app.engine.image_io import ImageFileError, validate_image_file
 from app.engine.unet_inference import UNetInferenceEngine
 
 # 延迟导入，防止在路由加载时立刻占用显存
@@ -94,11 +95,22 @@ async def trigger_subspace_anomaly_detection_upload(
     target_image = db.execute(select(ImageRecord).where(ImageRecord.id == image_id)).scalar_one_or_none()
     if not target_image or not os.path.exists(target_image.file_path):
         raise HTTPException(status_code=404, detail="目标盲测图像不存在或文件丢失")
+    try:
+        validate_image_file(target_image.file_path)
+    except ImageFileError as e:
+        raise HTTPException(status_code=400, detail=f"目标图像{str(e)}")
 
     # 利用tempfile创建一个阅后即焚的临时文件，用于存放基准图
     with tempfile.NamedTemporaryFile(delete=False, suffix=".png") as tmp:
         shutil.copyfileobj(ref_image.file, tmp)
         tmp_ref_path = tmp.name
+
+    try:
+        validate_image_file(tmp_ref_path)
+    except ImageFileError as e:
+        if os.path.exists(tmp_ref_path):
+            os.remove(tmp_ref_path)
+        raise HTTPException(status_code=400, detail=f"参考图像{str(e)}")
 
     subspace_engine = SubspaceADEngine()
     try:
@@ -133,6 +145,7 @@ async def list_subspace_ad_references(
             {
                 "id": r.id,
                 "batch_number": r.batch_number,
+                "display_name": r.display_name or r.batch_number,
                 "part_model": r.part_model,
                 "created_at": r.created_at.strftime("%Y-%m-%d %H:%M"),
             }
@@ -154,23 +167,33 @@ async def run_subspace_ad_inference(
     if not target_image or not os.path.exists(target_image.file_path):
         raise HTTPException(status_code=404, detail="目标图像不存在或文件丢失")
 
-    # 防止自比较
-    if req.ref_image_id == image_id:
-        raise HTTPException(status_code=400, detail="参考图与目标图不能是同一张")
+    try:
+        validate_image_file(target_image.file_path)
+    except ImageFileError as e:
+        raise HTTPException(status_code=400, detail=f"目标图像{str(e)}")
 
-    # 校验参考图
-    ref_image = db.execute(select(ImageRecord).where(ImageRecord.id == req.ref_image_id)).scalar_one_or_none()
-    if not ref_image or not os.path.exists(ref_image.file_path):
-        raise HTTPException(status_code=404, detail="参考图不存在或文件丢失")
-    if ref_image.status not in (ImageStatus.TRAINING_READY, ImageStatus.GOOD_SAMPLE):
-        raise HTTPException(status_code=400, detail="参考图必须是已封存(TRAINING_READY)或良品(GOOD_SAMPLE)状态的资产")
+    # 校验多张参考图
+    ref_paths = []
+    for ref_id in req.ref_image_ids:
+        if ref_id == image_id:
+            raise HTTPException(status_code=400, detail="参考图与目标图不能是同一张")
+        ref_image = db.execute(select(ImageRecord).where(ImageRecord.id == ref_id)).scalar_one_or_none()
+        if not ref_image or not os.path.exists(ref_image.file_path):
+            raise HTTPException(status_code=404, detail=f"参考图 #{ref_id} 不存在或文件丢失")
+        if ref_image.status not in (ImageStatus.TRAINING_READY, ImageStatus.GOOD_SAMPLE):
+            raise HTTPException(status_code=400, detail=f"参考图 #{ref_id} 必须是已封存(TRAINING_READY)或良品(GOOD_SAMPLE)状态的资产")
+        try:
+            validate_image_file(ref_image.file_path)
+        except ImageFileError as e:
+            raise HTTPException(status_code=400, detail=f"参考图 #{ref_id} {str(e)}")
+        ref_paths.append(ref_image.file_path)
 
     subspace_engine = SubspaceADEngine()
     try:
         result = await run_in_threadpool(
             subspace_engine.generate_anomaly_heatmap,
             target_image.file_path,
-            ref_image.file_path,
+            ref_paths,
             req.threshold
         )
     except Exception as e:
@@ -178,14 +201,16 @@ async def run_subspace_ad_inference(
 
     # 持久化结果
     if req.save_result:
-        heatmap_dir = os.path.join(DATA_DIR, "heatmaps")
-        os.makedirs(heatmap_dir, exist_ok=True)
-        heatmap_path = os.path.join(heatmap_dir, f"heatmap_{image_id}.png")
-        with open(heatmap_path, "wb") as f:
-            f.write(result["heatmap_png_bytes"])
+        saved_paths = save_subspace_result_images(
+            image_id=image_id,
+            target_image_path=target_image.file_path,
+            heatmap_base64=result["heatmap_base64"],
+            defect_contours=result["defect_contours"],
+            output_root=DATA_DIR,
+        )
 
         old_status = target_image.status
-        target_image.heatmap_path = heatmap_path
+        target_image.heatmap_path = saved_paths["heatmap_path"]
         target_image.ai_confidence = result["anomaly_score"]
 
         audit_log = AuditLog(
@@ -194,7 +219,7 @@ async def run_subspace_ad_inference(
             action="subspace_ad_infer",
             previous_status=old_status,
             new_status=old_status,
-            remarks=f"异常检测完成，评分={result['anomaly_score']:.4f}，检出 {len(result['defect_contours'])} 个异常区域"
+            remarks=f"异常检测完成，参考图 {len(ref_paths)} 张，评分={result['anomaly_score']:.4f}，检出 {len(result['defect_contours'])} 个异常区域，结果图={saved_paths['result_image_path']}，展示图={saved_paths['figure_path']}"
         )
         db.add(audit_log)
         db.commit()
@@ -202,6 +227,49 @@ async def run_subspace_ad_inference(
     # 返回时移除原始 PNG 字节（前端只需要 base64）
     result.pop("heatmap_png_bytes", None)
     return {"msg": "异常检测完成", "data": result}
+
+
+@router.post("/subspace-ad/{image_id}/save-result")
+async def save_subspace_ad_result(
+    image_id: int,
+    req: SubspaceADSaveRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """保存当前流形残差热力图和标定结果图，不重复执行推理"""
+    target_image = db.execute(select(ImageRecord).where(ImageRecord.id == image_id)).scalar_one_or_none()
+    if not target_image or not os.path.exists(target_image.file_path):
+        raise HTTPException(status_code=404, detail="目标图像不存在或文件丢失")
+
+    try:
+        saved_paths = save_subspace_result_images(
+            image_id=image_id,
+            target_image_path=target_image.file_path,
+            heatmap_base64=req.heatmap_base64,
+            defect_contours=[contour.model_dump() for contour in req.defect_contours],
+            output_root=DATA_DIR,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"结果保存失败: {str(e)}")
+
+    old_status = target_image.status
+    target_image.heatmap_path = saved_paths["heatmap_path"]
+    target_image.ai_confidence = req.anomaly_score
+
+    audit_log = AuditLog(
+        image_id=image_id,
+        operator_id=current_user.id,
+        action="subspace_ad_save_result",
+        previous_status=old_status,
+        new_status=old_status,
+        remarks=f"保存流形残差结果图，评分={req.anomaly_score:.4f}，检出 {len(req.defect_contours)} 个异常区域，结果图={saved_paths['result_image_path']}，展示图={saved_paths['figure_path']}"
+    )
+    db.add(audit_log)
+    db.commit()
+
+    return {"msg": "流形残差结果已保存", "data": saved_paths}
 
 
 @router.get("/subspace-ad/heatmap/{image_id}")

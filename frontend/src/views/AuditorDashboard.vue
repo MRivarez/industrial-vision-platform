@@ -340,9 +340,9 @@
                       <div v-if="testDetections.length > 0" class="test-results">
                         <div class="test-summary">
                           <el-tag v-for="(det, idx) in testDetections" :key="idx"
-                            :type="det.label === 'pore' ? 'warning' : 'primary'"
+                            :type="defectTagType(det.label)"
                             size="small" style="margin: 2px;">
-                            {{ det.label === 'pore' ? '气孔' : '裂缝' }} ({{ (det.confidence * 100).toFixed(0) }}%)
+                            {{ defectLabel(det.label) }} ({{ (det.confidence * 100).toFixed(0) }}%)
                           </el-tag>
                           <span class="test-count">共 {{ testDetections.length }} 个缺陷</span>
                         </div>
@@ -648,6 +648,7 @@ import { triggerAugment, startTraining, stopTraining, getTrainStatus, getTrainMe
 import AnnotationCanvas from '../components/AnnotationCanvas.vue'
 import AppShell from '../components/AppShell.vue'
 import { statusLabel, getStatusType } from '../utils/statusLabel.js'
+import { annotationAreaName, defectColor, defectLabel, defectTagType } from '../utils/defectLabel.js'
 import { handleError } from '../utils/handleError.js'
 
 const imageList = ref([])
@@ -731,11 +732,11 @@ const renderAuditView = async (imageId) => {
         }))
         if (mappedPoints.length === 0) return
 
-        const isCrack = poly.label === 'crack'
-        const labelText = (poly.geometry || 'polygon') === 'polyline' ? '裂缝中心线' : (isCrack ? '裂缝' : '气孔')
-        const labelColor = isCrack ? '#00BFFF' : '#FFA500'
+        const isPolyline = (poly.geometry || 'polygon') === 'polyline'
+        const labelText = annotationAreaName(poly)
+        const labelColor = defectColor(poly.label)
 
-        if ((poly.geometry || 'polygon') === 'polyline') {
+        if (isPolyline) {
           const centerline = new fabric.Polyline(mappedPoints, {
             fill: '',
             stroke: '#00BFFF',
@@ -1136,8 +1137,8 @@ const renderAssetThumbnails = async () => {
         const res = await getMaskData(assetId)
         const polygons = res.data || []
         polygons.forEach(poly => {
-          const isCrack = poly.label === 'crack'
           const isPolyline = (poly.geometry || 'polygon') === 'polyline'
+          const labelColor = defectColor(poly.label)
           ctx.beginPath()
           let firstPx = 0, firstPy = 0
           poly.points.forEach((pt, i) => {
@@ -1146,19 +1147,19 @@ const renderAssetThumbnails = async () => {
             if (i === 0) { firstPx = px; firstPy = py; ctx.moveTo(px, py) }
             else ctx.lineTo(px, py)
           })
-          ctx.strokeStyle = isCrack ? '#00BFFF' : '#E6A23C'
+          ctx.strokeStyle = labelColor
           ctx.lineWidth = isPolyline ? Math.max(1, Number(poly.width_px || 5) * scale) : 1.5
           ctx.lineCap = 'round'
           ctx.lineJoin = 'round'
           if (!isPolyline) {
             ctx.closePath()
-            ctx.fillStyle = isCrack ? 'rgba(0, 191, 255, 0.35)' : 'rgba(230, 162, 60, 0.35)'
+            ctx.fillStyle = `${labelColor}59`
             ctx.fill()
           }
           ctx.stroke()
           ctx.font = 'bold 11px sans-serif'
-          ctx.fillStyle = isCrack ? '#00BFFF' : '#E6A23C'
-          ctx.fillText(isPolyline ? '裂纹中心线' : (isCrack ? '裂缝' : '气孔'), firstPx + 3, firstPy - 4)
+          ctx.fillStyle = labelColor
+          ctx.fillText(annotationAreaName(poly), firstPx + 3, firstPy - 4)
         })
       } catch (e) {}
     }

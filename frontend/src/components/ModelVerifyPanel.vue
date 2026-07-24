@@ -27,8 +27,8 @@
     <div v-if="detections.length > 0" class="test-results">
       <el-tag type="warning" size="small">检出 {{ detections.length }} 个缺陷</el-tag>
       <div v-for="(d, i) in detections" :key="i" class="detection-item">
-        <span class="det-label" :style="{ color: d.label === 'crack' ? '#00BFFF' : '#FFA500' }">
-          {{ d.label === 'crack' ? '裂缝' : '气孔' }}
+        <span class="det-label" :style="{ color: defectColor(d.label) }">
+          {{ defectLabel(d.label) }}
         </span>
         <span class="det-conf">置信度 {{ (d.confidence * 100).toFixed(1) }}%</span>
       </div>
@@ -40,7 +40,8 @@
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
+import { ref } from 'vue'
+import { defectColor, defectLabel } from '../utils/defectLabel.js'
 
 const props = defineProps({
   assets: { type: Array, default: () => [] },

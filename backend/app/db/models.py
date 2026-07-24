@@ -47,6 +47,7 @@ class ImageRecord(Base):
     id: Mapped[int] = mapped_column(primary_key=True, index=True)
     batch_number: Mapped[str] = mapped_column(String(100), index=True)  # 产线批次号
     part_model: Mapped[str] = mapped_column(String(100))  # 工件型号
+    display_name: Mapped[Optional[str]] = mapped_column(String(180), nullable=True, index=True)  # 面向用户的可读样本名称
 
     file_path: Mapped[str] = mapped_column(String(255), unique=True)  # 原始4K灰度图本地物理路径
     mask_path: Mapped[Optional[str]] = mapped_column(String(255))  # JSON格式的多边形掩码存储路径

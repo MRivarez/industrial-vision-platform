@@ -1,0 +1,25 @@
+# Python runtime and generated data
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+backend/venv/
+backend/data_storage/
+backend/runs/
+backend/models/*.pt
+backend/models/*.pth
+!backend/models/.gitkeep
+
+# JavaScript runtime and build output
+frontend/node_modules/
+frontend/dist/
+
+# IDE, worktrees and generated release artifacts
+.idea/
+.vscode/
+.claude/worktrees/
+.superpowers/
+release/
+output/
+ppt_assets/
+*.log

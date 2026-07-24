@@ -1,0 +1,68 @@
+:root {
+  --app-bg: #f5f8fc;
+  --app-surface: #ffffff;
+  --app-surface-muted: #f8fbff;
+  --app-surface-strong: #eef4fb;
+  --app-border: #dde7f2;
+  --app-border-strong: #cad9ea;
+  --app-text: #172b4d;
+  --app-text-soft: #5e7490;
+  --app-text-faint: #90a4bf;
+  --app-primary: #3b82f6;
+  --app-primary-soft: #e8f1ff;
+  --app-success: #22c55e;
+  --app-success-soft: #e9f9ef;
+  --app-warning: #f59e0b;
+  --app-warning-soft: #fff6df;
+  --app-danger: #ef4444;
+  --app-danger-soft: #feeeee;
+  --app-info: #8b5cf6;
+  --app-info-soft: #f2ecff;
+  --app-shadow-sm: 0 6px 20px rgba(28, 53, 92, 0.06);
+  --app-shadow-md: 0 12px 32px rgba(28, 53, 92, 0.1);
+  --app-radius-sm: 10px;
+  --app-radius-md: 16px;
+  --app-radius-lg: 22px;
+  --app-sidebar-width: 232px;
+  --app-header-height: 72px;
+  --app-sidebar-surface: rgba(255, 255, 255, 0.82);
+  --app-panel-surface: rgba(255, 255, 255, 0.9);
+  --app-panel-surface-strong: rgba(255, 255, 255, 0.72);
+  --app-chip-surface: rgba(255, 255, 255, 0.7);
+  --app-canvas-surface: #f6faff;
+  --app-bg-radial: rgba(59, 130, 246, 0.08);
+  --app-bg-start: #f8fbff;
+  --app-bg-end: #f3f7fc;
+}
+
+:root[data-theme='dark'] {
+  --app-bg: #0f1726;
+  --app-surface: #162131;
+  --app-surface-muted: #1b2a3d;
+  --app-surface-strong: #22344a;
+  --app-border: #2b3d55;
+  --app-border-strong: #39506d;
+  --app-text: #e6eef8;
+  --app-text-soft: #9eb3cb;
+  --app-text-faint: #7489a4;
+  --app-primary: #60a5fa;
+  --app-primary-soft: rgba(96, 165, 250, 0.14);
+  --app-success: #4ade80;
+  --app-success-soft: rgba(74, 222, 128, 0.12);
+  --app-warning: #fbbf24;
+  --app-warning-soft: rgba(251, 191, 36, 0.12);
+  --app-danger: #f87171;
+  --app-danger-soft: rgba(248, 113, 113, 0.12);
+  --app-info: #a78bfa;
+  --app-info-soft: rgba(167, 139, 250, 0.12);
+  --app-shadow-sm: 0 10px 28px rgba(0, 0, 0, 0.28);
+  --app-shadow-md: 0 18px 40px rgba(0, 0, 0, 0.34);
+  --app-sidebar-surface: rgba(15, 23, 38, 0.9);
+  --app-panel-surface: rgba(22, 33, 49, 0.92);
+  --app-panel-surface-strong: rgba(22, 33, 49, 0.78);
+  --app-chip-surface: rgba(27, 42, 61, 0.9);
+  --app-canvas-surface: #0b1220;
+  --app-bg-radial: rgba(96, 165, 250, 0.14);
+  --app-bg-start: #0d1522;
+  --app-bg-end: #111c2a;
+}

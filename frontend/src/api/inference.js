@@ -53,8 +53,12 @@ export function getSubspaceADReferences() {
 /**
  * 从数据库选择参考图执行异常检测
  * @param {number} imageId - 目标图像ID
- * @param {object} payload - { ref_image_id, threshold, save_result }
+ * @param {object} payload - { ref_image_id?, ref_image_ids?, threshold, save_result }
  */
 export function runSubspaceADInfer(imageId, payload) {
   return request({ url: `/inference/subspace-ad/${imageId}`, method: 'post', data: payload })
+}
+
+export function saveSubspaceADResult(imageId, payload) {
+  return request({ url: `/inference/subspace-ad/${imageId}/save-result`, method: 'post', data: payload })
 }

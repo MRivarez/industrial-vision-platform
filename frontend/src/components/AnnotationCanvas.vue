@@ -12,15 +12,15 @@
         <div class="mode-group">
           <span class="toolbar-label">AI检测</span>
           <el-button size="small" :type="activeMode === 'ai-yolo' ? 'primary' : 'default'"
-            :loading="isInferencing" :disabled="isAnyEngineRunning" @click="runYOLO">
+            :disabled="isAnyEngineRunning" @click="selectAiMode('ai-yolo')">
             🚀 YOLO+SAHI
           </el-button>
           <el-button size="small" :type="activeMode === 'ai-unet' ? 'primary' : 'default'"
-            :loading="isUnetInferencing" :disabled="isAnyEngineRunning" @click="runUNet">
+            :disabled="isAnyEngineRunning" @click="selectAiMode('ai-unet')">
             🧬 U-Net分割
           </el-button>
           <el-button size="small" :type="activeMode === 'ai-subspace' ? 'warning' : 'default'"
-            :loading="isL3Inferencing" :disabled="isAnyEngineRunning" @click="runSubspaceAD">
+            :disabled="isAnyEngineRunning" @click="selectAiMode('ai-subspace')">
             🌌 流形残差
           </el-button>
         </div>
@@ -35,10 +35,6 @@
 
         <div class="mode-group manual-group">
           <span class="toolbar-label">手工标注</span>
-          <el-radio-group v-model="currentDefectType" size="small">
-            <el-radio-button value="pore">🟠 气孔</el-radio-button>
-            <el-radio-button value="crack">🔵 裂缝</el-radio-button>
-          </el-radio-group>
           <el-button size="small" :type="activeMode === 'manual-polygon' ? 'primary' : 'default'"
             :disabled="isAnyEngineRunning" @click="startManualPolygon">
             ✏️ 区域
@@ -47,11 +43,6 @@
             :disabled="isAnyEngineRunning || currentDefectType !== 'crack'" @click="startCrackCenterline">
             〰️ 中心线
           </el-button>
-          <template v-if="currentDefectType === 'crack'">
-            <el-input-number v-model="crackWidthPx" :min="1" :max="200" :step="1" size="small"
-              controls-position="right" style="width: 86px;" title="中心线膨胀宽度（真实图像像素）" />
-            <span class="width-label">px宽</span>
-          </template>
           <el-button type="success" plain size="small" v-if="isDrawingAnnotation" @click="finishCurrentAnnotation">
             ✅ {{ drawingMode === 'polyline' ? '完成中心线' : '闭合图形' }}
           </el-button>
@@ -70,13 +61,6 @@
         </el-button>
       </div>
 
-      <div class="subspace-inline-tools" v-if="subspaceResult">
-        <span class="toolbar-label">残差结果</span>
-        <div class="anomaly-score-badge" :class="scoreLevel">{{ subspaceResult.anomaly_score.toFixed(3) }}</div>
-        <el-slider v-model="heatmapOpacity" :min="0.1" :max="0.8" :step="0.05" style="width: 90px;" size="small" />
-        <el-button size="small" type="success" plain @click="saveSubspaceResult" :loading="isSavingSubspace">💾 保存热力图</el-button>
-        <el-button size="small" type="danger" plain @click="clearResidualResults">清除残差结果</el-button>
-      </div>
     </div>
 
     <div class="canvas-layout">
@@ -99,99 +83,68 @@
         </div>
       </div>
 
-      <aside v-if="!readonly" class="annotation-panel">
-        <div class="annotation-panel-head">
-          <span>标注列表</span>
-          <el-tag size="small" type="info">{{ annotationList.length }}</el-tag>
-        </div>
-        <div v-if="annotationList.length === 0" class="annotation-empty">暂无标注</div>
-        <div v-else class="annotation-list">
-          <div
-            v-for="item in annotationList"
-            :key="item.id"
-            class="annotation-item"
-            :class="{ selected: selectedAnnotationId === item.id }"
-            @click="selectAnnotation(item.id)"
-          >
-            <div class="annotation-main">
-              <span class="annotation-icon">{{ item.label === 'crack' ? '🔵' : '🟠' }}</span>
-              <div class="annotation-info">
-                <div class="annotation-title">{{ annotationDisplayName(item) }}</div>
-                <div class="annotation-meta">{{ sourceLabel(item.source) }} · #{{ item.index }}</div>
-              </div>
-            </div>
-            <div class="annotation-actions" @click.stop>
-              <el-select
-                v-if="item.geometry === 'polygon'"
-                :model-value="item.label"
-                size="small"
-                class="annotation-label-select"
-                @change="value => updateAnnotationLabel(item.id, value)"
-              >
-                <el-option label="气孔" value="pore" />
-                <el-option label="裂缝" value="crack" />
-              </el-select>
-              <el-button
-                v-if="canEditResidualPolygon(item)"
-                size="small"
-                type="primary"
-                link
-                @click="toggleResidualEditing(item.id)"
-              >
-                {{ editingAnnotationId === item.id ? '完成编辑' : '编辑轮廓' }}
-              </el-button>
-              <el-button size="small" type="danger" link @click="deleteAnnotation(item.id)">删除</el-button>
-            </div>
-          </div>
-        </div>
+      <aside class="right-sidebar">
+        <AnnotationParameterPanel
+          :current-defect-type="currentDefectType"
+          :custom-defect-labels="availableCustomDefectLabels"
+          :crack-width-px="crackWidthPx"
+          :active-mode-label="activeModeLabel"
+          :selected-ai-mode="activeMode"
+          :show-subspace-controls="activeMode === 'ai-subspace'"
+          :ref-candidates="refCandidates"
+          :selected-ref-ids="selectedRefIds"
+          :subspace-threshold="subspaceThreshold"
+          :subspace-save-result="subspaceSaveResult"
+          :is-loading-references="isLoadingSubspaceReferences"
+          :subspace-result="subspaceResult"
+          :heatmap-opacity="heatmapOpacity"
+          :is-saving-subspace="isSavingSubspace"
+          :readonly="readonly"
+          @update:current-defect-type="currentDefectType = $event"
+          @create-defect-label="createCustomDefectLabel"
+          @update:crack-width-px="crackWidthPx = $event"
+          @update:selected-ref-ids="selectedRefIds = $event"
+          @update:subspace-threshold="subspaceThreshold = $event"
+          @update:subspace-save-result="subspaceSaveResult = $event"
+          @update:heatmap-opacity="heatmapOpacity = $event"
+          @refresh-subspace-references="loadSubspaceReferenceCandidates"
+          @save-subspace="saveSubspaceResult"
+          @clear-subspace="clearResidualResults"
+        />
+        <section v-if="hasSelectedAiMode" class="detection-action-panel" aria-label="检测操作">
+          <div><span>检测操作</span><strong>{{ activeModeLabel }}</strong></div>
+          <el-button type="primary" :loading="isAnyEngineRunning" :disabled="readonly" @click="runSelectedDetection">开始检测</el-button>
+        </section>
+        <DefectResultPanel
+          :items="annotationList"
+          :selected-id="selectedAnnotationId"
+          :editing-id="editingAnnotationId"
+          :readonly="readonly"
+          :custom-defect-labels="availableCustomDefectLabels"
+          :display-name="annotationDisplayName"
+          :source-label="sourceLabel"
+          :can-edit-shape="canEditResidualPolygon"
+          @select="selectAnnotation"
+          @label-change="updateAnnotationLabel"
+          @shape-edit="toggleResidualEditing"
+          @delete="deleteAnnotation"
+        />
       </aside>
     </div>
 
-    <!-- SubspaceAD 参考图选择弹窗 -->
-    <el-dialog v-model="subspaceDialogVisible" title="🌌 异常检测 - 选择参考图" width="500px" :close-on-click-modal="false">
-      <div style="display: flex; flex-direction: column; gap: 16px;">
-        <div>
-          <label style="font-size: 13px; color: #aaa; margin-bottom: 6px; display: block;">参考图（已封存资产）</label>
-          <el-select v-model="selectedRefId" placeholder="选择一张已封存的良品图作为基准" style="width: 100%;" filterable>
-            <el-option v-for="ref in refCandidates" :key="ref.id"
-              :label="`#${ref.id} ${ref.batch_number} - ${ref.part_model}`" :value="ref.id" />
-          </el-select>
-        </div>
-        <div>
-          <label style="font-size: 13px; color: #aaa; margin-bottom: 6px; display: block;">导入为缺陷类型</label>
-          <el-radio-group v-model="subspaceImportDefectType" size="small">
-            <el-radio-button value="pore">🟠 气孔</el-radio-button>
-            <el-radio-button value="crack">🔵 裂缝</el-radio-button>
-          </el-radio-group>
-        </div>
-        <div>
-          <label style="font-size: 13px; color: #aaa; margin-bottom: 6px; display: block;">
-            异常阈值: {{ subspaceThreshold.toFixed(2) }}
-          </label>
-          <el-slider v-model="subspaceThreshold" :min="0.1" :max="0.95" :step="0.05" />
-        </div>
-        <div style="display: flex; align-items: center; gap: 8px;">
-          <el-checkbox v-model="subspaceSaveResult">持久化结果到数据库</el-checkbox>
-        </div>
-        <el-divider />
-        <div style="text-align: right;">
-          <el-button @click="subspaceDialogVisible = false">取消</el-button>
-          <el-button type="primary" @click="executeSubspaceAD" :loading="isL3Inferencing"
-            :disabled="!selectedRefId">
-            开始分析
-          </el-button>
-        </div>
-      </div>
-    </el-dialog>
   </div>
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onBeforeUnmount, watch, markRaw } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { fabric } from 'fabric'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { triggerYoloSahi, triggerUnet, triggerSamPoint, getSubspaceADReferences, runSubspaceADInfer } from '../api/inference.js'
+import { triggerYoloSahi, triggerUnet, triggerSamPoint, getSubspaceADReferences, runSubspaceADInfer, saveSubspaceADResult } from '../api/inference.js'
 import { saveAnnotations, getMaskData, submitGoodSample } from '../api/dataset.js'
+import { annotationAreaName, defectLabel, editableDefectLabels, subspaceDefectLabel } from '../utils/defectLabel.js'
+import { safeMarkRaw } from '../utils/vueRaw.js'
+import AnnotationParameterPanel from './AnnotationParameterPanel.vue'
+import DefectResultPanel from './DefectResultPanel.vue'
 
 const props = defineProps({
   imageId:    { type: Number,  required: true },
@@ -213,7 +166,7 @@ const loadingText      = ref('AI 引擎推理中...')
 let   globalImageScale = 1.0
 
 const currentDefectType      = ref('pore')
-const subspaceImportDefectType = ref('pore')
+const customDefectLabels     = ref([])
 const isSaving               = ref(false)
 const isSavingGood           = ref(false)
 const annotationList         = ref([])
@@ -222,24 +175,32 @@ const editingAnnotationId    = ref(null)
 let annotationSeq            = 0
 
 const isAnyEngineRunning = computed(() => isInferencing.value || isUnetInferencing.value || isSamInferencing.value || isL3Inferencing.value)
+const availableCustomDefectLabels = computed(() => {
+  const builtinLabels = new Set(['pore', 'crack', 'anomaly'])
+  return [...new Set([
+    ...customDefectLabels.value,
+    ...annotationList.value.map(entry => entry.label),
+  ].map(label => String(label || '').trim()).filter(label => label && !builtinLabels.has(label)))]
+})
 const activeModeLabel = computed(() => ({
   'ai-yolo': 'AI检测 / YOLO+SAHI',
   'ai-unet': 'AI检测 / U-Net分割',
   'ai-subspace': 'AI检测 / 流形残差',
   sam: 'SAM辅助 / 点选分割',
-  'manual-polygon': `手工标注 / ${currentDefectType.value === 'crack' ? '裂缝区域' : '气孔区域'}`,
+  'manual-polygon': `手工标注 / ${defectLabel(currentDefectType.value)}区域`,
   'manual-centerline': '手工标注 / 裂纹中心线',
 }[activeMode.value] || '未选择'))
+const hasSelectedAiMode = computed(() => ['ai-yolo', 'ai-unet', 'ai-subspace'].includes(activeMode.value))
 
 // SubspaceAD 独立异常检测状态
-const subspaceDialogVisible = ref(false)
-const refCandidates         = ref([])
-const selectedRefId         = ref(null)
-const subspaceThreshold     = ref(0.6)
-const subspaceSaveResult    = ref(false)
-const subspaceResult        = ref(null)
-const heatmapOpacity        = ref(0.35)
-const isSavingSubspace      = ref(false)
+const refCandidates           = ref([])
+const selectedRefIds          = ref([])
+const subspaceThreshold       = ref(0.6)
+const subspaceSaveResult      = ref(false)
+const isLoadingSubspaceReferences = ref(false)
+const subspaceResult          = ref(null)
+const heatmapOpacity          = ref(0.35)
+const isSavingSubspace        = ref(false)
 
 const scoreLevel = computed(() => {
   if (!subspaceResult.value) return ''
@@ -264,6 +225,35 @@ const setMode = (mode) => {
   cancelActiveDrawing()
   activeMode.value = mode
   if (fCanvas) fCanvas.defaultCursor = mode === 'sam' ? 'crosshair' : 'default'
+}
+
+const selectAiMode = (mode) => {
+  if (props.readonly || isAnyEngineRunning.value) return
+  setMode(mode)
+}
+
+const createCustomDefectLabel = (rawLabel) => {
+  const label = String(rawLabel || '').trim()
+  if (!label) return
+  const builtinLabels = new Set(['pore', 'crack', 'anomaly'])
+  if (builtinLabels.has(label) || customDefectLabels.value.includes(label)) {
+    currentDefectType.value = label
+    return ElMessage.info(`已切换至缺陷类别：${defectLabel(label)}`)
+  }
+  customDefectLabels.value.push(label)
+  currentDefectType.value = label
+  ElMessage.success(`已新建缺陷类别：${label}`)
+}
+
+const runSelectedDetection = () => {
+  const handlers = {
+    'ai-yolo': runYOLO,
+    'ai-unet': runUNet,
+    'ai-subspace': executeSubspaceAD,
+  }
+  const handler = handlers[activeMode.value]
+  if (!handler) return ElMessage.warning('请先在顶部选择检测方式')
+  handler()
 }
 
 const isDrawingAnnotation = ref(false)
@@ -309,11 +299,13 @@ const startDrawing = (mode) => {
 const handleCanvasClick = (options) => {
   if (!isDrawingAnnotation.value) return
 
-  // 如果是右键 (button === 3)，闭合
+  // 如果是右键 (button === 2)，闭合
   if (options.e.button === 2) {
     finishCurrentAnnotation()
     return
   }
+
+  if (options.e.detail > 1) return
 
   const pointer = fCanvas.getPointer(options.e)
   currentPolygonPoints.push({ x: pointer.x, y: pointer.y })
@@ -472,11 +464,7 @@ const historyStack = ref([])
 
 const isResidualSource = (source) => source === 'subspace' || source === 'subspace_edited'
 
-const annotationDisplayName = (item) => {
-  if (item.geometry === 'polyline') return '裂纹中心线'
-  if (isResidualSource(item.source)) return item.label === 'crack' ? '残差裂缝区域' : '残差气孔区域'
-  return item.label === 'crack' ? '裂缝区域' : '气孔区域'
-}
+const annotationDisplayName = (item) => annotationAreaName(item)
 
 const sourceLabel = (source) => ({
   manual: '手工', sam: 'SAM', yolo: 'YOLO', unet: 'U-Net', subspace: '残差', subspace_edited: '残差修订', model: '模型'
@@ -572,13 +560,13 @@ const updateAnnotationAppearance = (entry) => {
   const mainObject = getAnnotationMainObject(entry)
   const labelObject = getAnnotationLabelObject(entry)
   if (!mainObject) return
-  const style = defectStyles[entry.label] || defectStyles.pore
+  const style = defectStyle(entry.label)
   if (entry.geometry === 'polygon') {
     mainObject.set({ fill: style.fill, stroke: style.stroke })
   }
   mainObject.defectLabel = entry.label
   if (labelObject) {
-    labelObject.annotationLabelText = entry.geometry === 'polyline' ? '裂纹中心线' : style.label
+    labelObject.annotationLabelText = entry.geometry === 'polyline' ? '裂纹中心线' : defectLabel(entry.label)
     labelObject.set({
       text: labelObject.annotationLabelText,
       fill: entry.geometry === 'polyline' ? defectStyles.crack.textColor : style.textColor,
@@ -591,16 +579,22 @@ const updateAnnotationAppearance = (entry) => {
 const markResidualAnnotationEdited = (entry) => {
   if (!entry || !isResidualSource(entry.source)) return
   entry.source = 'subspace_edited'
-  const mainObject = getAnnotationMainObject(entry)
-  if (mainObject) mainObject.modelSource = 'subspace_edited'
+  entry.objects?.forEach(obj => {
+    if (obj?.isAnomalyContour || obj?.modelSource) obj.modelSource = 'subspace_edited'
+  })
+}
+
+const handleAnnotationLabelChange = (id, event) => {
+  updateAnnotationLabel(id, event?.target?.value)
 }
 
 const updateAnnotationLabel = (id, value) => {
   const entry = getAnnotationEntry(id)
-  if (!entry || entry.geometry !== 'polygon' || props.readonly || !['pore', 'crack'].includes(value)) return
+  const allowedLabels = editableDefectLabels(entry?.source, customDefectLabels.value).map(option => option.value)
+  if (!entry || entry.geometry !== 'polygon' || props.readonly || !allowedLabels.includes(value)) return
   entry.label = value
   updateAnnotationAppearance(entry)
-  if (entry.source === 'subspace') markResidualAnnotationEdited(entry)
+  if (isResidualSource(entry.source)) markResidualAnnotationEdited(entry)
   fCanvas?.renderAll()
 }
 
@@ -639,14 +633,14 @@ const registerAnnotation = ({ objects, label, geometry, source, widthPx }) => {
     geometry,
     source: source || 'manual',
     widthPx,
-    objects: markRaw(rawObjects),
-    mainObject: markRaw(rawObjects.find(obj => obj?.annotationRole === 'main' || obj?.annotationGeometry) || null),
-    labelObject: markRaw(rawObjects.find(obj => obj?.annotationRole === 'label' || obj?.isAnnotationLabel) || null),
-    centerlineObject: markRaw(rawObjects.find(obj => obj?.isCenterlineGuide) || null),
+    objects: safeMarkRaw(rawObjects),
+    mainObject: safeMarkRaw(rawObjects.find(obj => obj?.annotationRole === 'main' || obj?.annotationGeometry) || null),
+    labelObject: safeMarkRaw(rawObjects.find(obj => obj?.annotationRole === 'label' || obj?.isAnnotationLabel) || null),
+    centerlineObject: safeMarkRaw(rawObjects.find(obj => obj?.isCenterlineGuide) || null),
   }
   entry.objects.forEach(obj => { obj.annotationEntryId = id })
   annotationList.value.push(entry)
-  historyStack.value.push(markRaw(entry))
+  historyStack.value.push(entry)
   updateAnnotationAppearance(entry)
   bindAnnotationObjectEvents(entry)
   syncAnnotationCompanionObjects(entry)
@@ -721,7 +715,9 @@ const initCanvas = () => {
     width: w,
     height: h,
     selection: !props.readonly,
-    preserveObjectStacking: true
+    preserveObjectStacking: true,
+    fireRightClick: true,
+    stopContextMenu: true,
   })
 
   fCanvas.on('selection:created', syncSelectedAnnotationFromCanvas)
@@ -765,6 +761,13 @@ const initCanvas = () => {
       const realY   = Math.round(pointer.y / globalImageScale)
       await executeSamSeg(realX, realY)
     }
+  })
+
+  fCanvas.on('mouse:dblclick', function (opt) {
+    if (props.readonly || !isDrawingAnnotation.value) return
+    opt.e.preventDefault()
+    opt.e.stopPropagation()
+    finishCurrentAnnotation()
   })
 
   fCanvas.on('mouse:move', function (opt) {
@@ -848,15 +851,18 @@ const formatPointsToFabric = (arrayData) => {
 }
 
 const defectStyles = {
-  pore:  { fill: 'rgba(255, 165, 0, 0.4)',   stroke: '#FFA500', label: '气孔', textColor: '#FFA500' },
-  crack: { fill: 'rgba(0, 191, 255, 0.4)',   stroke: '#00BFFF', label: '裂缝', textColor: '#00BFFF' }
+  pore:  { fill: 'rgba(255, 165, 0, 0.4)',   stroke: '#FFA500', textColor: '#FFA500' },
+  crack: { fill: 'rgba(0, 191, 255, 0.4)',   stroke: '#00BFFF', textColor: '#00BFFF' },
+  anomaly: { fill: 'rgba(144, 147, 153, 0.35)', stroke: '#909399', textColor: '#909399' }
 }
+
+const defectStyle = (label) => defectStyles[label] || defectStyles.anomaly
 
 const addDefectLabel = (points, defectType, overrideText = null) => {
   if (!points || points.length === 0) return null
-  const style = defectStyles[defectType] || defectStyles.pore
+  const style = defectStyle(defectType)
   const firstPt = points[0]
-  const text = new fabric.Text(overrideText || style.label, {
+  const text = new fabric.Text(overrideText || defectLabel(defectType), {
     left: firstPt.x + 4,
     top: firstPt.y - 16,
     fontSize: 13,
@@ -872,7 +878,7 @@ const addDefectLabel = (points, defectType, overrideText = null) => {
   })
   text.annotationRole = 'label'
   text.isAnnotationLabel = true
-  text.annotationLabelText = overrideText || style.label
+  text.annotationLabelText = overrideText || defectLabel(defectType)
   fCanvas.add(text)
   return text
 }
@@ -982,7 +988,7 @@ const toggleResidualEditing = (id, nextState = null) => {
   }
 }
 
-const clearResidualResults = () => {
+const clearResidualCanvasLayers = () => {
   if (!fCanvas) return
   if (editingAnnotationId.value) {
     const editingEntry = getAnnotationEntry(editingAnnotationId.value)
@@ -992,9 +998,13 @@ const clearResidualResults = () => {
   fCanvas.getObjects().forEach(obj => {
     if (obj.isHeatmap || obj.isAnomalyContour) fCanvas.remove(obj)
   })
-  subspaceResult.value = null
   selectedAnnotationId.value = selectedAnnotationId.value && getAnnotationEntry(selectedAnnotationId.value) ? selectedAnnotationId.value : null
   fCanvas.renderAll()
+}
+
+const clearResidualResults = () => {
+  clearResidualCanvasLayers()
+  subspaceResult.value = null
   ElMessage.success('已清除残差结果')
 }
 
@@ -1002,7 +1012,7 @@ const clearResidualResults = () => {
 const drawPolygon = (flatPoints, source = 'manual', label = currentDefectType.value) => {
   const polygonPoints  = formatPointsToFabric(flatPoints)
   const cType          = label || currentDefectType.value
-  const style          = defectStyles[cType] || defectStyles.pore
+  const style          = defectStyle(cType)
   const defectPolygon  = new fabric.Polygon(polygonPoints, {
     fill: style.fill, stroke: style.stroke, strokeWidth: 2,
     selectable: !props.readonly, objectCaching: false
@@ -1090,7 +1100,7 @@ const drawModelDetections = (detections, successPrefix) => {
       y: (p.y ?? p[1]) * globalImageScale
     }))
 
-    const style = defectStyles[defect.label] || defectStyles.pore
+    const style = defectStyle(defect.label)
     const polygon = new fabric.Polygon(scaledPoints, {
       fill: style.fill,
       stroke: style.stroke,
@@ -1152,6 +1162,40 @@ const runUNet = async () => {
   }
 }
 
+const serializeAnnotationObject = (obj) => {
+  const matrix = obj.calcTransformMatrix()
+  const points = obj.points.map(p => {
+    const localPoint = new fabric.Point(p.x - obj.pathOffset.x, p.y - obj.pathOffset.y)
+    const absPoint = fabric.util.transformPoint(localPoint, matrix)
+    return [Math.round(absPoint.x / globalImageScale), Math.round(absPoint.y / globalImageScale)]
+  })
+  const geometry = obj.annotationGeometry || 'polygon'
+  const payload = {
+    label: obj.defectLabel || 'pore',
+    points,
+    geometry,
+    source: obj.modelSource || 'manual'
+  }
+  if (geometry === 'polyline') payload.width_px = Number(obj.widthPx || crackWidthPx.value || 5)
+  return payload
+}
+
+const serializeResidualContours = () => {
+  if (!fCanvas) return subspaceResult.value?.defect_contours || []
+  const residualObjects = fCanvas.getObjects().filter(obj => (
+    obj.annotationGeometry === 'polygon' &&
+    obj.defectLabel &&
+    Array.isArray(obj.points) &&
+    isResidualSource(obj.modelSource)
+  ))
+  if (residualObjects.length === 0) return subspaceResult.value?.defect_contours || []
+  return residualObjects.map(obj => ({
+    label: obj.defectLabel || 'anomaly',
+    score: typeof obj.modelScore === 'number' ? obj.modelScore : undefined,
+    points: serializeAnnotationObject(obj).points,
+  }))
+}
+
 const submitToDatabase = async () => {
   if (!fCanvas || props.readonly) return
   isSaving.value = true
@@ -1161,23 +1205,7 @@ const submitToDatabase = async () => {
       ElMessage.warning('画板上没有标注数据，无法提交')
       return
     }
-    const payloadPolygons = objects.map(obj => {
-      const matrix = obj.calcTransformMatrix()
-      const realPoints = obj.points.map(p => {
-        const p_new  = new fabric.Point(p.x - obj.pathOffset.x, p.y - obj.pathOffset.y)
-        const absPoint = fabric.util.transformPoint(p_new, matrix)
-        return [Math.round(absPoint.x / globalImageScale), Math.round(absPoint.y / globalImageScale)]
-      })
-      const geometry = obj.annotationGeometry || 'polygon'
-      const payload = {
-        label: obj.defectLabel || 'pore',
-        points: realPoints,
-        geometry,
-        source: obj.modelSource || 'manual'
-      }
-      if (geometry === 'polyline') payload.width_px = Number(obj.widthPx || crackWidthPx.value || 5)
-      return payload
-    })
+    const payloadPolygons = objects.map(serializeAnnotationObject)
     await saveAnnotations(props.imageId, payloadPolygons)
     ElMessage.success('🎉 标注数据已成功入库，进入待审计状态！')
     historyStack.value = []  // 提交后清空撤回历史
@@ -1210,29 +1238,29 @@ const handleSubmitGood = async () => {
   }
 }
 
-const runSubspaceAD = async () => {
-  if (isL3Inferencing.value || props.readonly) return
-  setMode('ai-subspace')
-  subspaceImportDefectType.value = currentDefectType.value
-  // 加载参考图候选列表
+const loadSubspaceReferenceCandidates = async () => {
+  if (isLoadingSubspaceReferences.value || props.readonly) return
+  isLoadingSubspaceReferences.value = true
   try {
     const res = await getSubspaceADReferences()
     refCandidates.value = res.data || []
     if (refCandidates.value.length === 0) {
       ElMessage.warning('没有已封存(TRAINING_READY)的资产可作为参考图，请先完成数据审核流程')
-      return
     }
-    selectedRefId.value = null
-    subspaceThreshold.value = 0.6
-    subspaceSaveResult.value = false
-    subspaceDialogVisible.value = true
   } catch (error) {
     console.error('获取参考图列表失败', error)
+  } finally {
+    isLoadingSubspaceReferences.value = false
   }
 }
 
 const executeSubspaceAD = async () => {
-  if (!selectedRefId.value) return
+  if (isL3Inferencing.value || props.readonly) return
+  setMode('ai-subspace')
+  if (selectedRefIds.value.length === 0) {
+    ElMessage.warning('请先在右侧参数控制中选择参考样本')
+    return
+  }
   if (annotationList.value.some(item => item.source === 'subspace_edited')) {
     try {
       await ElMessageBox.confirm('重新分析将替换已修订的残差标注，是否继续？', '覆盖残差修订', {
@@ -1246,17 +1274,18 @@ const executeSubspaceAD = async () => {
   }
   isL3Inferencing.value = true
   loadingText.value = 'DINOv2 正在提取流形子空间与目标残差...'
-  subspaceDialogVisible.value = false
+  const runRefIds = [...selectedRefIds.value]
+  const runThreshold = subspaceThreshold.value
   try {
     const response = await runSubspaceADInfer(props.imageId, {
-      ref_image_id: selectedRefId.value,
-      threshold: subspaceThreshold.value,
+      ref_image_ids: runRefIds,
+      threshold: runThreshold,
       save_result: subspaceSaveResult.value,
     })
     const data = response.data
     subspaceResult.value = data
 
-    clearResidualResults()
+    clearResidualCanvasLayers()
     subspaceResult.value = data
 
     // 渲染热力图叠加
@@ -1277,8 +1306,9 @@ const executeSubspaceAD = async () => {
           x: p[0] * globalImageScale,
           y: p[1] * globalImageScale
         }))
-        const defectType = subspaceImportDefectType.value
-        const style = defectStyles[defectType] || defectStyles.pore
+        if (scaledPoints.length < 3) return
+        const defectType = subspaceDefectLabel(contour)
+        const style = defectStyle(defectType)
         const polygon = new fabric.Polygon(scaledPoints, {
           fill: style.fill,
           stroke: style.stroke,
@@ -1297,8 +1327,12 @@ const executeSubspaceAD = async () => {
         fCanvas.add(polygon)
 
         const labelObj = addDefectLabel(scaledPoints, defectType)
-        if (labelObj) labelObj.isAnomalyContour = true
-        registerAnnotation({ objects: [polygon, labelObj], label: defectType, geometry: 'polygon', source: 'subspace' })
+        const annotationObjects = [polygon]
+        if (labelObj) {
+          labelObj.isAnomalyContour = true
+          annotationObjects.push(labelObj)
+        }
+        registerAnnotation({ objects: annotationObjects, label: defectType, geometry: 'polygon', source: 'subspace' })
       })
       fCanvas.renderAll()
     }
@@ -1321,12 +1355,20 @@ const saveSubspaceResult = async () => {
   if (!subspaceResult.value) return
   isSavingSubspace.value = true
   try {
-    await runSubspaceADInfer(props.imageId, {
-      ref_image_id: selectedRefId.value,
-      threshold: subspaceThreshold.value,
-      save_result: true,
+    const response = await saveSubspaceADResult(props.imageId, {
+      heatmap_base64: subspaceResult.value.heatmap_base64,
+      anomaly_score: subspaceResult.value.anomaly_score,
+      defect_contours: serializeResidualContours(),
     })
-    ElMessage.success('异常检测结果已持久化到数据库')
+    const saved = response.data || {}
+    const heatmapPath = saved.heatmap_path
+    const resultPath = saved.result_image_path
+    const figurePath = saved.figure_path
+    ElMessage.success(
+      heatmapPath && resultPath && figurePath
+        ? `热力图：${heatmapPath}；标定结果图：${resultPath}；三联展示图：${figurePath}`
+        : '热力图、标定结果图与三联展示图已保存'
+    )
   } catch (error) {
     console.error('保存失败', error)
   } finally {
@@ -1349,6 +1391,7 @@ let initialized = false
 
 onMounted(() => {
   window.addEventListener('keydown', handleKeydown)
+  loadSubspaceReferenceCandidates()
 
   // Use ResizeObserver so canvas initializes after container has real dimensions
   // (critical when component is inside a dialog that animates open)
@@ -1405,8 +1448,11 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 6px 0;
+  padding: 10px;
   flex-shrink: 0;
+  border: 1px solid var(--app-border);
+  border-radius: 10px;
+  background: var(--app-panel-surface);
 }
 
 .mode-toolbar,
@@ -1421,10 +1467,10 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 8px;
-  border: 1px solid var(--app-border);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--app-surface-muted) 74%, transparent);
+  padding: 5px 8px;
+  border: 1px solid color-mix(in srgb, var(--app-primary) 16%, var(--app-border));
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--app-primary) 3%, var(--app-surface-muted));
 }
 
 .manual-group {
@@ -1475,9 +1521,39 @@ onBeforeUnmount(() => {
   min-height: 0;
 }
 
+.right-sidebar {
+  width: 304px;
+  flex: 0 0 304px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+}
+
+.right-sidebar :deep(.defect-result-panel) {
+  width: 100%;
+  flex: 1 1 0;
+}
+
+.detection-action-panel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--app-primary) 32%, var(--app-border));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--app-primary) 6%, var(--app-panel-surface));
+}
+
+.detection-action-panel div { display: flex; min-width: 0; flex-direction: column; gap: 2px; }
+.detection-action-panel span { color: var(--app-text-faint); font-size: 11px; }
+.detection-action-panel strong { overflow: hidden; color: var(--app-text); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.detection-action-panel :deep(.el-button) { flex: 0 0 auto; margin: 0; font-weight: 700; }
+
 .annotation-panel {
-  width: 260px;
-  flex: 0 0 260px;
+  width: 320px;
+  flex: 0 0 320px;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -1513,8 +1589,8 @@ onBeforeUnmount(() => {
 .annotation-item {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 8px;
+  gap: 10px;
+  padding: 10px;
   border: 1px solid var(--app-border);
   border-radius: 8px;
   margin-bottom: 8px;
@@ -1535,14 +1611,15 @@ onBeforeUnmount(() => {
 
 .annotation-main {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  align-items: flex-start;
+  gap: 10px;
   min-width: 0;
 }
 
 .annotation-info {
   min-width: 0;
   flex: 1;
+  overflow: visible;
 }
 
 .annotation-actions {
@@ -1552,19 +1629,40 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
 }
 
+.annotation-action-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--app-text-faint);
+  font-size: 11px;
+}
+
 .annotation-label-select {
-  width: 92px;
+  min-width: 88px;
+  height: 26px;
+  border: 1px solid var(--app-border);
+  border-radius: 4px;
+  background: var(--app-panel-surface);
+  color: var(--app-text);
+  font-size: 12px;
 }
 
 .annotation-title {
   font-size: 13px;
   color: var(--app-text);
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  line-height: 1.35;
 }
 
 .annotation-meta {
+  margin-top: 3px;
   font-size: 11px;
   color: var(--app-text-faint);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.3;
 }
 
 .width-label {

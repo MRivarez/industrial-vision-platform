@@ -46,4 +46,12 @@ export function getMaskData(imageId) {
 export function submitGoodSample(imageId) {
   return request({ url: `/dataset/submit-good/${imageId}`, method: 'post' })
 }
-
+
+export function renameImage(imageId, displayName) {
+  return request({
+    url: `/dataset/rename/${imageId}`,
+    method: 'patch',
+    data: { display_name: displayName },
+  })
+}
+

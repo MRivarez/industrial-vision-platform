@@ -68,3 +68,21 @@ def _migrate_nullable_columns():
 
 
 _migrate_nullable_columns()
+
+
+def _migrate_image_display_name():
+    """为既有资产补充可读展示名称，不影响内部批次追溯字段。"""
+    try:
+        with engine.connect() as conn:
+            columns = {row[1] for row in conn.execute(text("PRAGMA table_info(image_records)")).fetchall()}
+            if "display_name" not in columns:
+                conn.execute(text("ALTER TABLE image_records ADD COLUMN display_name VARCHAR(180)"))
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_image_records_display_name ON image_records(display_name)"))
+            conn.execute(text("UPDATE image_records SET display_name = batch_number WHERE display_name IS NULL OR trim(display_name) = ''"))
+            conn.commit()
+    except Exception as exc:
+        if "no such table" not in str(exc).lower():
+            print(f"[DB Migration] display_name skipped: {exc}")
+
+
+_migrate_image_display_name()
