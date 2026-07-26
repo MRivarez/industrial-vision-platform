@@ -13,6 +13,8 @@ class Settings(BaseSettings):
     PROJECT_NAME: str = "Industrial Vision Platform"
     VERSION: str = "2.0.0"
     DEBUG: bool = True
+    API_HOST: str = "127.0.0.1"
+    API_PORT: int = 9001
 
     # JWT / Auth
     SECRET_KEY: str = _DEV_SECRET_KEY
