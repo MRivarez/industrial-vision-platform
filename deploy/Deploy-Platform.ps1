@@ -26,6 +26,7 @@ if (-not (Test-Path $venvPython)) {
 Write-Host '[2/4] Installing backend dependencies...'
 & $venvPython -m pip install --upgrade pip
 & $venvPython -m pip install -r (Join-Path $backendRoot 'requirements.txt')
+& $venvPython (Join-Path $backendRoot 'scripts\init_user.py')
 
 Write-Host '[3/4] Installing frontend dependencies...'
 Push-Location $frontendRoot
